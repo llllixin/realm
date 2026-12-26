@@ -7,7 +7,7 @@ import {
   renderLoaderWarning,
   WorkflowError,
 } from '@sensigo/realm';
-import type { WorkflowRegistrar, LoaderWarning } from '@sensigo/realm';
+import type { RealmWorkflowRegistrar, LoaderWarning } from '@sensigo/realm';
 import {
   loadWorkflowForAdmission,
   ExtensionLoadError,
@@ -31,6 +31,7 @@ import {
   renderExtensionKeysClause,
 } from '../lib/loader-warnings.js';
 import { openCliHome } from '../lib/home.js';
+import { recordAcceptance } from '../lib/workflow-check-record.js';
 import { registerNamingTakeover } from '../lib/two-projects.js';
 
 /**
@@ -85,7 +86,7 @@ function printWarningsBlock(
  */
 async function registerFile(
   filePath: string,
-  store: WorkflowRegistrar,
+  store: Pick<RealmWorkflowRegistrar, 'get' | 'register' | 'recordCheck'>,
   cache: { flags: CacheFlags; last?: string },
 ): Promise<void> {
   const timestamp = new Date().toISOString();
@@ -102,6 +103,8 @@ async function registerFile(
       return;
     }
     const takeover = await registerNamingTakeover(store, definition);
+    // CP-3b: the same record register writes, through the same helper, with watch's prefix.
+    await recordAcceptance(store, definition.id, `[${timestamp}] `);
     printWarningsBlock(timestamp, warnings);
     if (takeover !== undefined) console.warn(`[${timestamp}] ${takeover}`);
     const stepCount = Object.keys(definition.steps).length;
@@ -248,7 +251,7 @@ function renderProfilesGone(): string {
  */
 export async function watchWorkflow(
   filePath: string,
-  store: WorkflowRegistrar,
+  store: Pick<RealmWorkflowRegistrar, 'get' | 'register' | 'recordCheck'>,
   signal?: AbortSignal,
   profilesDir?: string,
   cacheFlags: CacheFlags = {},

@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 
 ---
 
+## [Unreleased]
+
+### Upgrading
+
+**1. The store file moves to format version 4.** Stop every `realm listen`, `realm agent`, `realm serve` and MCP server (supervised ones too), run `realm db migrate` (it copies the store into `~/.realm-backups/` first and records the migrate there; a 0.51.0 home takes one step, a 0.50.0 home two, a 0.49.0 home three), then `realm db check`, then start them again. A 0.51 process still running when the file is migrated cannot use the store afterwards. `realm db migrate --to 3` steps a version-4 file back and drops the `workflow_checks` table — the record of which version's rules each stored copy passed or failed.
+
+### Added
+
+- **Realm remembers which version's rules each registered copy passed or failed.** `realm workflow register` (and `watch`) and `realm workflow validate --registered` record the verdict beside the stored copy — never in its text, so an unchanged file stays one text. A copy that fails today's rules keeps running as registered until you register it again; a copy `create_workflow` made is recorded with the checks that cannot run for it named. The record is store format 4's `workflow_checks` table, append-only; `recordCheck` and `listChecks` on `WorkflowRegistrar` (optional there, required on `RealmWorkflowRegistrar`) carry it, with the new types `WorkflowCheck`, `RecordedWorkflowCheck` and `WorkflowCheckNotRun` — a registry without them keeps no record. `JsonWorkflowStore`, the JSON file store a Realm home refuses, keeps no such record and is now typed as a plain `WorkflowRegistrar`.
+
 ## [0.51.0] — 2026-12-26
 
 ### Upgrading

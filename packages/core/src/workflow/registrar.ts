@@ -3,6 +3,7 @@ import { readFileSync, mkdirSync, readdirSync, statSync, accessSync, constants }
 import { join } from 'node:path';
 import { realmHomePath } from '../store/realm-home.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
+import type { RecordedWorkflowCheck, WorkflowCheck } from './workflow-check.js';
 import type { ListedRecord, RunRecord } from '../types/run-record.js';
 import {
   WorkflowError,
@@ -604,6 +605,14 @@ export interface WorkflowRegistrar {
    */
   getCapped?(workflowId: string, capBytes: number): Promise<CappedRead>;
   /**
+   * CP-3b: records a verdict beside the workflow's current copy, unless that copy's newest record
+   * already says the same (version, verdict, findings and checks not run). Resolves to the record
+   * that stands; rejects for an id that is not registered. A registrar without it keeps no record.
+   */
+  recordCheck?(workflowId: string, check: WorkflowCheck): Promise<RecordedWorkflowCheck>;
+  /** CP-3b: each workflow's current copy's records, by workflow id, oldest first (none: absent). */
+  listChecks?(): Promise<ReadonlyMap<string, readonly RecordedWorkflowCheck[]>>;
+  /**
    * Rejects with `STATE_WORKFLOW_HELD` when a named project holds `definition.id` and `definition`
    * does not come from the folder the registered copy came from; resolves otherwise. A registrar whose
    * `register` refuses such an id implements it, for the callers that use a definition's id without
@@ -619,14 +628,16 @@ export interface WorkflowRegistrar {
 export type CappedRead = { definition: WorkflowDefinition } | { over: { bytes: number } };
 
 /**
- * A registrar with every optional member, `listWithDiagnostics` and `getCapped`, as Realm's own
- * JSON and SQLite registries are.
+ * A registrar with every optional member, `listWithDiagnostics`, `getCapped`, `recordCheck` and
+ * `listChecks`, as Realm's SQLite registry is.
  * Realm's
  * homes carry this type, so a command that needs a member never meets a registrar without it.
  * @public
  */
 export type RealmWorkflowRegistrar = WorkflowRegistrar &
-  Required<Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped'>>;
+  Required<
+    Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped' | 'recordCheck' | 'listChecks'>
+  >;
 
 /**
  * #616 PR-2c c5a: a registrar as Realm's hosts list it (`realm workflow list`, MCP `list_workflows`):
@@ -666,7 +677,7 @@ export function unreadableById(
  * Stores WorkflowDefinition objects as JSON files at ~/.realm/workflows/{id}.json.
  * @public
  */
-export class JsonWorkflowStore implements RealmWorkflowRegistrar {
+export class JsonWorkflowStore implements WorkflowRegistrar {
   private readonly dir: string;
 
   constructor(baseDir?: string) {

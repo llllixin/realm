@@ -63,7 +63,7 @@ Upgrades the store file to the schema version this Realm writes. Stop every Real
 
 The copy made first:
 
-- no flag: when a schema step is pending, a copy in the backups folder beside the home, `~/.realm-backups/` for the home `~/.realm` (made owner-only when it is missing), named from the file's schema versions before and after and the UTC time, such as `realm-v2-to-v3-20261118T165638Z.db`. It is made by [`realm db backup`](#backup), with all of its rules.
+- no flag: when a schema step is pending, a copy in the backups folder beside the home, `~/.realm-backups/` for the home `~/.realm` (made owner-only when it is missing), named from the file's schema versions before and after and the UTC time, such as `realm-v3-to-v4-20261226T202040Z.db`. It is made by [`realm db backup`](#backup), with all of its rules.
 - `--backup <path>`: the copy at that path instead, outside the home and where nothing exists yet.
 - `--no-backup`: no copy. Use it when you already have one, or when you accept the risk.
 
@@ -129,11 +129,13 @@ Version 2's step back drops the `outbound` table, where `realm agent` and `realm
 
 Version 3's step back drops the `callbacks` and `callback_keys` tables, which are for the callback a run asks for and the keys that sign callbacks: `The callbacks and callback_keys tables were dropped: <k> undelivered callback(s) and signing key(s), counted together, are no longer in the file.`, where `<k>` counts the callbacks not delivered (a failed one too) and the signing keys, or, when it held none, `The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key.` It also drops the memory tables (`memory`, `memory_forgotten`, `memory_horizons`), which hold what steps remembered for later runs and the record of what was forgotten, and its line adds `The memory tables were dropped: <n> remembered value(s) that later runs could recall are no longer in the file. The runs' own evidence is kept. Migrating forward again starts memory empty.` (or `The memory tables were dropped; they held no remembered value.`) and `<m> record(s) of what was forgotten are no longer in the file: an import made after this can bring a forgotten customer's memory back.` (or `They held no record of what was forgotten.`), where `<n>` counts the rows of `memory` and `<m>` the rows of `memory_forgotten` and `memory_horizons` together. Every run is kept, and the copy made first keeps the dropped rows. Last, it drops the `memory_reservations` table, which holds which run may save next under a memory's key: `The memory_reservations table was dropped: <r> reservation(s) held by runs are no longer in the file.`, where `<r>` counts its rows (one whose time has ended too), or `The memory_reservations table was dropped; no run held a reservation.`
 
+Version 4's step back drops the `workflow_checks` table, where `realm workflow register` and `realm workflow validate --registered` record which version's rules each stored copy passed or failed: `The workflow_checks table was dropped: the record of <k> check(s) of registered copies against a version's rules is no longer in the file.`, where `<k>` counts the checks recorded, or, when it held none, `The workflow_checks table was dropped; it held no record of a check.`
+
 After the last step:
 
 ``Every command of this Realm that uses the store, except `realm db check`, `realm db backup`, `realm db migrate` and `realm db restore`, now refuses the file, because it is at schema version <n> and this Realm writes version <r>. To use it, install a Realm that writes schema version <n>: npm install -g "@sensigo/realm-cli@<range>" (in a project that lists Realm packages, give every one of them the same exact version within <range>; see "Upgrade every package together" in the upgrade guide).``
 
-`<range>` is `0.49` for schema version 1. It is `>=0.50.0 <0.51.0` for schema version 2. It is `>=0.51.0` for schema version 3.
+`<range>` is `0.49` for schema version 1. It is `>=0.50.0 <0.51.0` for schema version 2. It is `>=0.51.0 <0.52.0` for schema version 3 and `>=0.52.0` for schema version 4.
 
 **Exit code:** 0 when every step ran, or none was needed. 1 when the command refuses or a step fails, with one `Error:` line on standard error. Besides the refusals above (the store file cannot be opened, another process has it open, the backups folder or the copy):
 
@@ -287,7 +289,7 @@ It prints first:
 
 then the lines of `realm db migrate --to`, the install line last. It differs from `--to` mainly in three ways: Realm finds the version in the record, it undoes one migrate only, and it takes no flags. For another place for the copy, or none, run `realm db migrate --to <n>` with `--backup <path>` or `--no-backup`.
 
-A home that no migrate of Realm 0.50.0 or later has touched has no record: one created at version 2 or 3, or one whose record was deleted. Use `realm db migrate --to <n>` there.
+A home that no migrate of Realm 0.50.0 or later has touched has no record: one created at version 2, 3 or 4, or one whose record was deleted. Use `realm db migrate --to <n>` there.
 
 **Exit code:** 0 when every step ran. 1 when the command refuses or a step fails, with one `Error:` line on standard error. "Nothing was changed" is about the store file, as for [`restore`](#restore)'s refusals. The refusals have the code [`STATE_STORE_MIGRATE_REFUSED`](../error-codes.md) unless another is named:
 

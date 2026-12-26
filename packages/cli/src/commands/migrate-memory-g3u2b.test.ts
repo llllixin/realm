@@ -153,7 +153,11 @@ describe('gap 3 (2b), check 8 — the step back to 2 drops the memory tables and
   it('migrate --to 2: the four loss sentences on the 3→2 line, each with its own count; the entries kept; migrate again: the tables back, empty', async () => {
     const runId = await homeWithMemory();
     const back = realm(['db', 'migrate', '--to', '2', '--no-backup']);
-    const stepped = back.stdout.split('\n').filter((l) => l.startsWith('Stepped '));
+    // CP-3b: the file is at version 4, so version 4's step back prints its own line first; this
+    // check reads version 3's.
+    const stepped = back.stdout
+      .split('\n')
+      .filter((l) => l.startsWith('Stepped ') && l.includes('from schema version 3 to 2'));
     const afterBack = await readFile(runId);
     const forward = realm(['db', 'migrate', '--no-backup']);
     const afterForward = await readFile(runId);
