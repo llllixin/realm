@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import type { Command } from 'commander';
 import { advanceRun, ExtensionRegistry, type RunRecord } from '@sensigo/realm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { keepProjectCode } from '../extensions/keep-project-code.js';
 import { versionOfRun } from '../test-support/run-version.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
 import { registerCommand } from './register.js';
@@ -74,7 +75,9 @@ function write(pay: string, more = ''): void {
 const REGISTER = (): string => `realm workflow register ${join(h.root, 'refund')}`;
 const start = async (params = {}): Promise<string> => {
   const definition = await h.home.workflowStore.get('refund');
-  const made = { workflowId: 'refund', workflowVersion: 1, params, definition };
+  // As a run that is started for real: it names the code its project has now.
+  const projectCode = (await keepProjectCode(definition, undefined))!;
+  const made = { workflowId: 'refund', workflowVersion: 1, params, definition, projectCode };
   return (await h.home.runStore.create(made)).record.id;
 };
 const read = async (id: string): Promise<RunRecord> => (await h.home.runStore.get(id)).record;

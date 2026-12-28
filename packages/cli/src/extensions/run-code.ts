@@ -30,17 +30,19 @@ export interface ForRun {
  */
 const firstLoaded = new Map<string, string | undefined>();
 
-/** `kept`: the copy to load; absent: the folder. `said`: what a run being started says of its code. */
+/**
+ * `kept`: the copy to load; absent: the folder. `said`: what a run being started says of its code.
+ * `name`: that of the code loaded, when the run keeps it.
+ */
 export async function codeForRun(
   definition: WorkflowDefinition,
   projectDir: string | undefined,
   { run, starting = false, many = false }: ForRun,
-): Promise<{ kept?: KeptCode; said?: RunProjectCode }> {
+): Promise<{ kept?: KeptCode; said?: RunProjectCode; name?: string }> {
   const root = realOrSelf(resolve(definition.trust_root ?? projectDir ?? '.'));
-  // A run that was moved goes on with today's code too: a move does not bring the code along yet.
-  const isOnTodays = run?.definition?.follows === true || run?.definition?.origin === 'move';
   // A run that no longer needs its copy runs nothing of it, and the copy may be gone (`old-copies.ts`).
-  const began = isOnTodays || (run && !isNeededBy(run)) ? undefined : run?.project_code;
+  const isOnTodays = run?.definition?.follows === true || (run !== undefined && !isNeededBy(run));
+  const began = isOnTodays ? undefined : run?.project_code;
   const isKept = began?.kept === true;
   if (!starting && !isKept && (firstLoaded.has(root) || !many)) {
     if (!firstLoaded.has(root)) firstLoaded.set(root, undefined);
@@ -52,15 +54,18 @@ export async function codeForRun(
   const isLoaded = !firstLoaded.has(root) || firstLoaded.get(root) === name;
   if (name === undefined || (name === code?.name && isLoaded)) {
     if (!firstLoaded.has(root)) firstLoaded.set(root, code?.name);
-    return { ...(said !== undefined ? { said } : {}) };
+    return {
+      ...(said !== undefined ? { said } : {}),
+      ...(name !== undefined ? { name } : {}),
+    };
   }
   const kept = keptCodeNamed(name);
   if (
     kept === undefined ||
     (!runsOldCode(kept.copy) && !kept.files.every(({ path }) => existsSync(join(kept.copy, path))))
   )
-    throw codeIsGone(name, root, kept, code);
-  return { kept, ...(said !== undefined ? { said } : {}) };
+    throw codeIsGone(name, root, kept, code, run?.id);
+  return { kept, name, ...(said !== undefined ? { said } : {}) };
 }
 
 function codeIsGone(
@@ -68,6 +73,7 @@ function codeIsGone(
   root: string,
   kept: KeptCode | undefined,
   code: ProjectCode | undefined,
+  run: string | undefined,
 ): WorkflowError {
   const began = new Map(kept?.files.map(({ path, sha }) => [path, sha]));
   const now = code?.files ?? new Map<string, string>();
@@ -82,7 +88,8 @@ function codeIsGone(
       ? ['this program still has older code of the project', 'start this program again']
       : [
           `the project's code has changed since${named.length > 0 ? `: ${named.join(', ')}${more}` : ''}`,
-          "put the project's code back as it was",
+          "put the project's code back as it was" +
+            (run !== undefined ? `, or go on with today's: realm run move ${run}` : ''),
         ];
   return new WorkflowError(
     `The code this run began with is no longer in Realm's folder (${name.slice(0, 12)}), and ${why}. ` +
