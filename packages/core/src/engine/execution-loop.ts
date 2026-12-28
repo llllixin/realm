@@ -57,6 +57,7 @@ import {
   isIdentityToRecord,
   isRunsOwnCode,
   lastExecutionIdentity,
+  keepsItsCode,
 } from '../types/extension-identity.js';
 import type {
   EngineReply,
@@ -4745,7 +4746,7 @@ async function executeStepBody(
           intrinsic_action: blockedAction,
           reply_kind: 'error',
           error_code: recoverableCode,
-          context_hint: `Step '${options.command}' is blocked: its ${reqLabel} is not registered in this runner. The run is NOT terminated — the step remains eligible, so a runner that provides this ${requirement?.kind ?? 'capability'} can execute it.`,
+          context_hint: `Step '${options.command}' is blocked: its ${reqLabel} is not registered in this runner. The run is NOT terminated — the step remains eligible${keepsItsCode(blockedRun) ? '' : `, so a runner that provides this ${requirement?.kind ?? 'capability'} can execute it`}.`,
           run_phase: (persistedBlocked?.record ?? blockedRun).run_phase,
           ...blockedWays,
         },

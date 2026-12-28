@@ -45,6 +45,7 @@ import { assertToolStores, markServedByTool, registryRole } from './assert-tool-
 import {
   disclosureOfTool,
   mcpReplyOf,
+  oldCodeTail,
   withHintTail,
   renderReply,
   toolContentOf,
@@ -362,7 +363,7 @@ export async function handleStartRun(
   // shown as one bounded list — ten named, then the count — at every site that composes the reply
   // (the ran path, the block path after its blocked step is dropped, the rest).
   const shownUnmet = (requirements: readonly Requirement[]): string[] =>
-    boundedLines(requirements, capabilityWarning, moreUnmetSteps);
+    boundedLines(requirements, (req) => capabilityWarning(req, run), moreUnmetSteps);
   const otherWarnings: string[] = [...numberWarnings];
   if (deduped) {
     // Observational only — a legitimate same-caller retry also hits an active run. Keyed on
@@ -494,6 +495,7 @@ export async function handleStartRun(
       // read, judged at its own reading — #715 (b), B.1).
       const afterSnap =
         after === ranReply ? judged : await runStore.get(run.id).catch(() => judged);
+      const oldCode = await oldCodeTail(registry, definition, run, afterSnap?.record);
       const tail =
         finalRun?.rerun_of !== undefined
           ? ` This run supersedes run '${finalRun.rerun_of}' under the same idempotency key (on_terminal_match).`
@@ -511,7 +513,7 @@ export async function handleStartRun(
               )
             : '';
       return {
-        ...mcpReplyOf(withHintTail(renderReply(after, mcpHostOf(stores)), tail)),
+        ...mcpReplyOf(withHintTail(renderReply(after, mcpHostOf(stores)), oldCode + tail)),
         deduped,
       };
     }
