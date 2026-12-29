@@ -1397,6 +1397,7 @@ export type {
 export {
   isO1Model,
   namesAModel,
+  readModelValue,
   stepModels,
   MODEL_VENDORS,
   STEP_MODEL_SOURCES,
