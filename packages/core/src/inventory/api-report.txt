@@ -3093,6 +3093,7 @@ ProtocolConfig · type · public
       rules?: string[];
   }
 
+ProviderModule · type · internal
 PurgedItem · type · public
   interface PurgedItem {
       kind: 'purged';
@@ -5561,6 +5562,7 @@ missingTexts · value · internal
 modelChoiceOf · value · internal
 modelRetryScheduleMs · value · internal
 modelRetryWaitMs · value · internal
+moduleVendor · value · internal
 momentWords · value · internal
 moreOf · value · internal
 mostPermissive · value · internal
