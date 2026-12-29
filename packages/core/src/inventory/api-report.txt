@@ -2288,6 +2288,7 @@ LibraryHost · type · public
   type LibraryHost = Readonly<Record<string, never>>;
 
 ListedFiles · type · internal
+ListedProgram · type · internal
 ListedRecord · type · public
   type ListedRecord = Omit<RunRecord, 'evidence'> & {
       readonly evidence: readonly Omit<EvidenceSnapshot, 'model_text'>[];
@@ -2368,6 +2369,7 @@ LoaderWarning · type · public
       };
   }
 
+LookAtProgram · type · internal
 MCP_FORM_RENDERER · value · internal
 MINT_WITNESS_PATTERN · value · internal
 MIN_PART_CHARS_LEAST · value · internal
@@ -3060,6 +3062,15 @@ ProcessorOutput · type · public
 
 ProgramFit · type · internal
 ProgramIdentityFacts · type · internal
+ProgramSeen · type · public
+  interface ProgramSeen {
+      at: string;
+      path?: string;
+      sha?: string;
+      since?: string;
+      version?: string;
+  }
+
 ProgressVerb · type · internal
 ProjectSource · type · beta
   type ProjectSource = {
@@ -4896,6 +4907,12 @@ WorkflowContextEntry · type · public
   interface WorkflowContextEntry {
       source: {
           path: string;
+          program?: undefined;
+          version?: undefined;
+      } | {
+          path?: undefined;
+          program: string;
+          version?: string;
       };
       description?: string;
   }
@@ -4909,6 +4926,10 @@ WorkflowContextSnapshot · type · public
       error?: string;
       kept?: string;
       not_text?: true;
+      program?: {
+          name: string;
+          seen: ProgramSeen[];
+      };
   }
 
 WorkflowCopyFault · type · public
@@ -5227,6 +5248,7 @@ damagedFileConcerns · value · public
       object?: Record<string, unknown>;
   }, workflowId: string): boolean;
 
+dayWords · value · internal
 decideCallbackKeyEndPrevious · value · internal
 decideCallbackKeyMake · value · internal
 decideCallbackKeyReplace · value · internal
@@ -5391,6 +5413,7 @@ guardEndingOf · value · internal
 guardEndingOfRun · value · internal
 guardPassedLine · value · internal
 hashOfFile · value · internal
+hashOnce · value · internal
 hashParams · value · internal
 heldAgentWords · value · internal
 heldIsAhead · value · internal
@@ -5520,6 +5543,7 @@ locateQuote · value · public
       minPartChars?: number;
   }): QuoteCheck;
 
+lookAtProgramOf · value · internal
 manifestSecretsBlockHash · value · internal
 markCallback · value · internal
 markOutbound · value · internal
@@ -5532,10 +5556,12 @@ memoryRowsOf · value · internal
 minCacheableTokensFor · value · internal
 mintQuestionView · value · internal
 missingCodeKind · value · internal
+missingProgramLines · value · internal
 missingTexts · value · internal
 modelChoiceOf · value · internal
 modelRetryScheduleMs · value · internal
 modelRetryWaitMs · value · internal
+momentWords · value · internal
 moreOf · value · internal
 mostPermissive · value · internal
 namesAModel · value · internal
@@ -5549,6 +5575,7 @@ normalizeCacheAuto · value · internal
 normalizeEntryForBuffer · value · internal
 normalizeResponseId · value · internal
 normalizeSource · value · internal
+notFoundWords · value · internal
 notKeptMarker · value · internal
 notSecretIntersection · value · internal
 notSecretNames · value · internal
@@ -5602,6 +5629,11 @@ priceRequest · value · internal
 principalOf · value · internal
 probeClassOf · value · internal
 probeClassToError · value · internal
+programFolders · value · internal
+programLines · value · internal
+programLinesNow · value · internal
+programSentences · value · internal
+programsOf · value · internal
 prohibitedKeysFor · value · internal
 projectCodeToStart · value · internal
 propagateSkips · value · internal
@@ -5721,6 +5753,7 @@ setClockErrorSink · value · public
   function setClockErrorSink(sink: (err: unknown) => void): void;
 
 setListedFilesKeeper · value · internal
+setLookAtProgram · value · internal
 setOldCodeWords · value · internal
 setProjectCodeKeeper · value · internal
 settledStepOf · value · internal
