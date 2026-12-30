@@ -75,7 +75,18 @@ it('check 1: one step of the workflow keeps its own model while every other Sonn
       `Model: gpt-6.1 (realm.yaml replaces ${SONNET}, given with --model)`,
     ],
   });
-}, 60_000);
+
+  // Only a line for another workflow: this one goes where it would go without it.
+  shop.write('', step('sort', '', 'gpt-6.1'));
+  runner('  steps: { exchange: { sort: openai:gpt-5.6 } }');
+  const alone = await shop.agent(BOTH_KEYS, '--register');
+  // Red if: another workflow's line makes it unclear whose this one's model is.
+  // On failure prints: the refusal and who got which step.
+  expect({ refused: errors(alone.said), sent: sent() }, alone.said).toEqual({
+    refused: [],
+    sent: ['openai <- sort gpt-6.1'],
+  });
+}, 90_000);
 
 it('check 3: `--bind` sends one run to OpenAI, over realm.yaml’s lines; the next run is as before, and one that no step asks for is refused', async () => {
   shop.write('', step('sort', '', HAIKU), step('answer', 'sort', HAIKU));
@@ -196,3 +207,80 @@ it('check 5: a run that stopped goes on with the same models by the command that
     then: ['openai <- answer gpt-6.1'],
   });
 }, 90_000);
+
+it('check 2: a misspelt step under `runner.steps` is said by `realm agent`, `realm listen` and `validate`, and stops nothing', async () => {
+  const hook = 'trigger: { type: webhook, path: /refund, auth: { mode: none } }\n';
+  shop.write(hook, step('sort', '', HAIKU), step('answer', 'sort', HAIKU));
+  runner(`  steps: { refund: { anwser: ${SONNET} } }`);
+  const drive = await shop.agent({ ANTHROPIC_API_KEY: 'anthropic-key' }, '--register');
+  const checked = await shop.realm({}, ['workflow', 'validate', 'refund.yaml', '--strict']);
+  runner(`  steps: { refunds: { answer: ${SONNET} } }`);
+  const heard = await shop.realm(
+    { ANTHROPIC_API_KEY: 'anthropic-key' },
+    ['listen', 'refund.yaml', '--port', '0'],
+    (said, stop) => (said.includes('realm listen on') ? stop() : undefined),
+  );
+  const spoken = (said: string): string[] =>
+    said.split('\n').filter((line) => line.includes('not used'));
+  // Red if: a line without a use is passed over in silence, stops the run, or counts under `--strict`.
+  // On failure prints: the exit codes, the lines, and who got which step.
+  expect({
+    codes: [drive.code, checked.code],
+    drive: spoken(drive.said),
+    checked: spoken(checked.said),
+    heard: spoken(heard.said),
+    sent: sent(),
+  }).toEqual({
+    codes: [0, 0],
+    drive: [
+      "⚠ realm.yaml: runner.steps.refund.anwser is not used: this run has no step 'anwser'. Did you mean 'answer'?",
+    ],
+    checked: [
+      "ℹ realm.yaml: runner.steps.refund.anwser is not used: this workflow has no step 'anwser'. Did you mean 'answer'?",
+    ],
+    heard: [
+      "listen: realm.yaml: runner.steps.refunds is not used: no workflow has that ID. Did you mean 'refund'?",
+    ],
+    sent: [`anthropic <- sort ${HAIKU}`, `anthropic <- answer ${HAIKU}`],
+  });
+}, 90_000);
+
+it('check 6: Maria’s refund went to Sonnet 5.5 for its first step; whoever goes on with it on GPT-6.1 is told, and `inspect` shows both', async () => {
+  shop.write('', step('sort', ''), step('answer', 'sort'), step('log', 'answer'));
+  shop.refuses.add('answer');
+  const first = ['--provider', 'anthropic', '--model', 'claude-sonnet-5-5'];
+  await shop.agent(BOTH_KEYS, '--register', ...first);
+  const [run] = await runIds(shop.h.home.runStore);
+  const goOn = (...args: string[]) => shop.realm(BOTH_KEYS, ['agent', '--run-id', run!, ...args]);
+  const same = await goOn(...first);
+  shop.refuses.clear();
+  const { said } = await goOn('--provider', 'openai', '--model', 'gpt-6.1');
+  const changed = (all: string): string[] => starting(all, 'Before,', "Step '");
+  // Red if: the comparison isn't made, or a run that goes on as before is said to have changed.
+  // On failure prints: the lines of both, and `inspect`'s.
+  expect(
+    { same: changed(same.said), now: changed(said), models: await models(run!) },
+    said,
+  ).toEqual({
+    same: [],
+    now: [
+      'Before, the steps that name no model went to claude-sonnet-5-5 at Anthropic. Now they go to gpt-6.1 at OpenAI (answer, log).',
+    ],
+    models: expect.arrayContaining([
+      'Model: claude-sonnet-5-5 (given with --model)',
+      'Model: gpt-6.1 (given with --model)',
+    ]),
+  });
+}, 90_000);
+
+it('`--model` given twice is refused by `realm agent` and by `realm listen`, each with what it has for one step', async () => {
+  const two = ['--model', HAIKU, '--model', SONNET];
+  const said = [await shop.realm({}, ['agent', ...two]), await shop.realm({}, ['listen', ...two])];
+  const refusal = (use: string): string =>
+    `error: option '--model <model>' argument '${SONNET}' is invalid. --model was given twice, '${HAIKU}' first. To give one step another model, use ${use}.`;
+  // Red if: one of the two takes the last in silence. On failure prints: what each command said.
+  expect(said.map((one) => one.said.trim())).toEqual([
+    refusal('--bind, or runner.steps in realm.yaml'),
+    refusal('runner.steps in realm.yaml'),
+  ]);
+}, 30_000);

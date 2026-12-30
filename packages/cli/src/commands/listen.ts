@@ -48,7 +48,7 @@ import { join, resolve } from 'node:path';
 import { Command, InvalidArgumentError } from 'commander';
 // issue #409: the SAME parser `realm agent --llm-timeout` uses — never a second copy, so the two
 // flags cannot drift on what they accept. The listen→agent edge is one-way and cycle-free.
-import { parseLlmTimeout, parseProvider } from './agent.js';
+import { parseLlmTimeout, parseModel, parseProvider } from './agent.js';
 import {
   hasText,
   readProviderKeys,
@@ -57,6 +57,7 @@ import {
   type ProviderName,
 } from '../agent/providers/llm-provider.js';
 import {
+  listenLinesNotUsed,
   cachedModels,
   eachRunRefused,
   eachRunRefusedAnyway,
@@ -2612,6 +2613,7 @@ export const listenCommand = new Command('listen')
   .option(
     '--model <model>',
     "The model for every agent step that names none, passed to each realm agent it starts. Needed when a step names none and the workflow has no 'defaults.model'.",
+    parseModel('runner.steps in realm.yaml'),
   )
   // issue #409. NO Commander default, and here that is not style. A defaulted flag would make
   // listen pass `--llm-timeout 600` to every child, and every spawned drive would then persist
@@ -2825,6 +2827,15 @@ export const listenCommand = new Command('listen')
         }
       };
 
+      const saidOfLines = new Set<string>();
+      /** Once the workflows are registered: what `realm.yaml` says for a step that none of them has. */
+      const sayLinesNotUsed = async (of: ListenJudgement): Promise<void> => {
+        for (const line of await listenLinesNotUsed(of, mounted, deps.workflowStore)) {
+          if (!saidOfLines.has(line)) logger.warn(`listen: ${line}`);
+          saidOfLines.add(line);
+        }
+      };
+
       let routes: Map<string, WorkflowEntry>;
       try {
         routes = buildRouteTable(inputs, { env: process.env, logger });
@@ -2886,6 +2897,7 @@ export const listenCommand = new Command('listen')
             if (workflow !== undefined) logger.warn(eachRunRefusedAnyway(workflow, why));
           }
           sayModels(now);
+          await sayLinesNotUsed(now);
           for (const { workflow, why } of found.gone) logger.warn(eachRunRefused(workflow, why));
           for (const warning of found.warnings) logger.warn(warning);
         },
@@ -2951,6 +2963,7 @@ export const listenCommand = new Command('listen')
       // Without an agent step its agents ask nobody to cache anything, as `realm agent` says of itself.
       const hasAgentSteps = mounted.some((definition) => agentStepsOf(definition).length > 0);
       sayModels(judged);
+      await sayLinesNotUsed(judged);
       if (hasAgentSteps || model !== undefined) {
         logger.info(
           'listen: caching',

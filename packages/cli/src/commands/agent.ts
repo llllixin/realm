@@ -36,14 +36,17 @@ import { onlySteps, stepsByModel, type StepsOfModel } from '../agent/step-provid
 import { lookAtModels, moveCommand, notAsked } from '../agent/model-look.js';
 import {
   forOneRun,
+  forWorkflow,
   goneReasons,
   notAskedAtOwn,
   noVendorMessage,
   placesOfSteps,
   questionsOf,
   readProjectRunner,
+  stepLinesNotUsed,
   unusedBinds,
   vendorOfRun,
+  workflowLinesNotUsed,
   type Place,
 } from '../lib/runner-models.js';
 import type {
@@ -200,13 +203,18 @@ export function parseProvider(value: string): ProviderName {
   throw new InvalidArgumentError('--provider must be openai or anthropic.');
 }
 
-/** Commander argParser for `realm agent`'s `--model`: a second one is refused, not taken in silence. */
-function parseModel(value: string, before: string | undefined): string {
-  if (before === undefined) return value;
-  throw new InvalidArgumentError(
-    `--model was given twice, '${capText(before)}' first. To give one step another model, use --bind, or runner.steps in realm.yaml.`,
-  );
-}
+/**
+ * Commander argParser for `--model`, used by `realm agent` and `realm listen`: a second one is refused,
+ * not taken in silence. `use` is what the command has for the model of one step.
+ */
+export const parseModel =
+  (use: string) =>
+  (value: string, before: string | undefined): string => {
+    if (before === undefined) return value;
+    throw new InvalidArgumentError(
+      `--model was given twice, '${capText(before)}' first. To give one step another model, use ${use}.`,
+    );
+  };
 
 /** Commander argParser for `--bind <asked>=<sent>`, several times. The first `=` splits it. */
 function parseBind(
@@ -371,7 +379,7 @@ export const agentCommand = new Command('agent')
   .option(
     '--model <model>',
     "The model, as the provider names it, for every agent step that names none. Needed when a step names none and the workflow has no 'defaults.model'; not with --provider-module.",
-    parseModel,
+    parseModel('--bind, or runner.steps in realm.yaml'),
   )
   .option(
     '--bind <asked>=<sent>',
@@ -615,6 +623,8 @@ export const agentCommand = new Command('agent')
         >;
         /** The run is being driven: what follows is no start any more. */
         let isUnderway = false;
+        /** The lines under `runner.steps` that were said not to be used. */
+        const saidOfLines = new Set<string>();
         /** The addresses that have answered in this drive, the start's look for models included. */
         const answered = new Set<string>();
         let modelsFor: (
@@ -659,7 +669,6 @@ export const agentCommand = new Command('agent')
               : (itsVersion?.trust_root ?? projectDir),
           ),
           opts,
-          readProviderKeys(),
         );
         // Caching 3-M (D-2): under `auto`, the provider's rule for each step's choice.
         const autoRules = new Map<LlmProvider, AutoStepRule>();
@@ -779,7 +788,8 @@ export const agentCommand = new Command('agent')
           if (!checked.ok && (project.isUsed || checked.message === BASE_URL_IS_OPENAIS)) {
             return refuseStart([checked.message]);
           }
-          const vendor = checked.ok ? checked.provider : undefined;
+          // Where realm.yaml is used, whose a bare id is depends on the workflow, read later.
+          const chosen = !project.isUsed && checked.ok ? checked.provider : undefined;
           // issue #680: a missing key stops only a drive that has a step for a model.
           const noKey = checked.ok ? undefined : checked.message;
           // issue #313 (dead-config cell 1): the attestation only means anything for a compat
@@ -794,9 +804,9 @@ export const agentCommand = new Command('agent')
           // Caching 3-M (B2b): the chosen provider, never `--provider`, and (below) the address from
           // the built provider, never the variable (the SDK treats an empty one as unset).
           if (refusesDiagnosticsOn) {
-            if (vendor !== undefined && vendor !== 'anthropic' && !project.isUsed) {
+            if (chosen !== undefined && chosen !== 'anthropic') {
               nothingToAskFor(
-                `only Anthropic answers this question, and this drive uses ${vendor}.`,
+                `only Anthropic answers this question, and this drive uses ${chosen}.`,
                 'Remove --cache-diagnostics, or use --provider anthropic.',
               );
             }
@@ -833,9 +843,6 @@ export const agentCommand = new Command('agent')
             return provider;
           };
           const model = hasText(opts.model) ? opts.model : undefined;
-          // Where realm.yaml speaks of models, the keys alone no longer say whose model it would be.
-          const said = project.isUsed ? { ...flags, provider: vendor } : flags;
-          const noModel = vendor === undefined ? NO_DEFAULT_MODEL : missingModelMessage(said);
           // Given, but empty: `--model "$REALM_MODEL"` with the variable unset.
           const isModelEmpty = opts.model !== undefined && model === undefined;
           /** The models the vendor was already asked about; a run moved to others has those asked. */
@@ -891,10 +898,15 @@ export const agentCommand = new Command('agent')
             if (project.broken !== undefined) return { stepModels: [] };
             const names = definition !== undefined && namesAModel(definition);
             const steps = definition === undefined ? [] : agentStepsToCome(definition, run);
+            const id = definition?.id ?? run?.workflow_id;
+            const { vendor, runner } = forWorkflow(project, flags, id);
+            // Where realm.yaml speaks of models, the keys alone no longer say whose model it would be.
+            const said = project.isUsed ? { ...flags, provider: vendor } : flags;
+            const noModel = vendor === undefined ? NO_DEFAULT_MODEL : missingModelMessage(said);
             // At another address a bare id is that service's.
             const whose = opts.baseUrl === undefined ? vendor : undefined;
             const isOpen = definition !== undefined && !hasEnded(run);
-            const asks = isOpen ? { definition, model, runner: project.runner } : undefined;
+            const asks = isOpen ? { definition, model, runner } : undefined;
             const noOneAsks = asks === undefined ? [] : unusedBinds(asks, whose);
             // Once the drive is under way, a move can take away what an option was given for.
             if (isUnderway) for (const why of noOneAsks) console.warn(`⚠ ${why}`);
@@ -926,7 +938,7 @@ export const agentCommand = new Command('agent')
               steps,
               ...(model !== undefined ? { model } : {}),
               hasOtherAddress: opts.baseUrl !== undefined,
-              runner: project.runner,
+              runner,
             };
             const got = stepModels(judged);
             // The steps that do have a model are looked at too: every reason is said at once.
@@ -950,7 +962,7 @@ export const agentCommand = new Command('agent')
               );
               const messageOf = (refusal: StepModelRefusal): string => {
                 if (refusal.code === 'no_vendor') {
-                  return noVendorMessage(refusal.value, flags, project.runner);
+                  return noVendorMessage(refusal.value, flags, runner);
                 }
                 if (refusal.code !== 'no_model') return refusal.message;
                 return (
@@ -1077,6 +1089,13 @@ export const agentCommand = new Command('agent')
         ): Promise<AgentDeps> => {
           const models = await modelsFor(definition, run);
           const { provider, stepModels: byModel, modelChoices, modelRefusals } = models;
+          for (const line of [
+            ...stepLinesNotUsed(definition, project.runner, 'this run'),
+            ...(await workflowLinesNotUsed(definition.id, project.runner, workflowStore)),
+          ]) {
+            if (!saidOfLines.has(line)) console.warn(`⚠ ${line}`);
+            saidOfLines.add(line);
+          }
           const { moduleModels, modelWarning } = models;
           const earlierRuns = await earlierRunsFor(definition, run?.id);
           const { stepCacheChoices } = await chooseFromPriceFile(
