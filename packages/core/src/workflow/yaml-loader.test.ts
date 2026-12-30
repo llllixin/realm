@@ -893,6 +893,50 @@ steps:
     }
   });
 
+  it.each([
+    '{ server: github, tool: get_pull_request }',
+    '42',
+    'null',
+    '[github:get_pull_request]',
+  ])('reports a non-text tools entry (%s) and keeps checking the other entries', (entry) => {
+    const content = MCP_BASE_YAML.replace(
+      '- github:get_pull_request',
+      `- ${entry}\n      - missing:search`,
+    );
+    let caught: unknown;
+    try {
+      loadWorkflowFromString(content);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(WorkflowError);
+    expect((caught as WorkflowError).errors).toEqual([
+      expect.stringMatching(
+        /Step 'step-two': tools\[0\].*server_id:tool_name.*\(step at line \d+\)/,
+      ),
+      expect.stringContaining("references unknown MCP server 'missing'"),
+    ]);
+  });
+
+  it('reports malformed mcp_servers entries without losing the valid server', () => {
+    const content = MCP_BASE_YAML.replace(
+      '  - id: github',
+      '  - null\n  - bad\n  - []\n  - id: github',
+    );
+    let caught: unknown;
+    try {
+      loadWorkflowFromString(content);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(WorkflowError);
+    expect((caught as WorkflowError).errors).toEqual([
+      expect.stringContaining('mcp_servers[0]'),
+      expect.stringContaining('mcp_servers[1]'),
+      expect.stringContaining('mcp_servers[2]'),
+    ]);
+  });
+
   it('issue #338: tools declared with NO mcp_servers block at all is refused at load', () => {
     // The corner the server-reference check below could never see: it runs only when an
     // `mcp_servers` block EXISTS, so a workflow declaring tools without one loaded clean and ran

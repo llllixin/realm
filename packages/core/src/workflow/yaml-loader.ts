@@ -1941,6 +1941,26 @@ function parseWorkflowString(
       }
     }
 
+    // Validate the server list once, before any step checks its tool references.
+    const serverIds = new Set<string>();
+    if (Array.isArray(doc['mcp_servers'])) {
+      for (const [index, server] of (doc['mcp_servers'] as unknown[]).entries()) {
+        if (
+          typeof server !== 'object' ||
+          server === null ||
+          !('id' in server) ||
+          typeof server.id !== 'string'
+        ) {
+          errors.push(`mcp_servers[${index}] must be an object with a string 'id'`);
+          continue;
+        }
+        if (serverIds.has(server.id)) {
+          errors.push(`mcp_servers: duplicate server id '${server.id}'`);
+        }
+        serverIds.add(server.id);
+      }
+    }
+
     // Step 3: Per-step validation
     // The workflow's step names in declared order: a precondition's or a guard's path must start
     // with one of them (issue #933).
@@ -3772,9 +3792,18 @@ function parseWorkflowString(
         );
       }
 
-      // Validate tools: entries must be in server_id:tool_name format.
-      if (step['tools'] !== undefined && Array.isArray(step['tools'])) {
-        for (const entry of step['tools'] as string[]) {
+      // Check the type before the regex: a nested list can coerce to a valid tool name.
+      if (Array.isArray(step['tools'])) {
+        for (const [index, entry] of (step['tools'] as unknown[]).entries()) {
+          if (typeof entry !== 'string') {
+            errors.push(
+              withStepLine(
+                stepName,
+                `Step '${stepName}': tools[${index}] must be a string in 'server_id:tool_name' format`,
+              ),
+            );
+            continue;
+          }
           if (!/^[^:]+:[^:]+$/.test(entry)) {
             errors.push(
               withStepLine(
@@ -3783,10 +3812,19 @@ function parseWorkflowString(
               ),
             );
           }
+          const serverId = entry.split(':')[0] ?? '';
+          if (Array.isArray(doc['mcp_servers']) && !serverIds.has(serverId)) {
+            errors.push(
+              withStepLine(
+                stepName,
+                `Step '${stepName}': tools entry '${entry}' references unknown MCP server '${serverId}'`,
+              ),
+            );
+          }
         }
       }
 
-      // issue #338: the check below only runs when an `mcp_servers` block EXISTS, so the absent-block
+      // issue #338: the server lookup only runs when an `mcp_servers` block EXISTS, so the absent-block
       // variant loaded clean — and every disclosure this loader has for tools lives inside that same
       // fork, so the corner produced no error, no warning, and a run where the declared tools were
       // simply never offered. ONE error per step, not one per entry: the entries are not individually
@@ -3805,26 +3843,6 @@ function parseWorkflowString(
               `mcp_servers block, or remove 'tools'.`,
           ),
         );
-      }
-
-      // Validate tools: server_id must reference a defined mcp_server.
-      if (
-        step['tools'] !== undefined &&
-        Array.isArray(step['tools']) &&
-        Array.isArray(doc['mcp_servers'])
-      ) {
-        const serverIds = new Set((doc['mcp_servers'] as Array<{ id: string }>).map((s) => s.id));
-        for (const entry of step['tools'] as string[]) {
-          const serverId = entry.split(':')[0] ?? '';
-          if (!serverIds.has(serverId)) {
-            errors.push(
-              withStepLine(
-                stepName,
-                `Step '${stepName}': tools entry '${entry}' references unknown MCP server '${serverId}'`,
-              ),
-            );
-          }
-        }
       }
 
       // Validate max_tool_calls: must be a positive integer.
@@ -3945,17 +3963,6 @@ function parseWorkflowString(
     // And a memory one step reserves is saved only by steps Realm can check just before they send.
     for (const { step, key, message } of reserveProblems(recalls, rememberWriters, stepsRaw)) {
       errors.push(withKeyLine(step, key, message));
-    }
-
-    // Validate mcp_servers: ids must be unique (workflow-level check).
-    if (Array.isArray(doc['mcp_servers'])) {
-      const seen = new Set<string>();
-      for (const server of doc['mcp_servers'] as Array<{ id: string }>) {
-        if (seen.has(server.id)) {
-          errors.push(`mcp_servers: duplicate server id '${server.id}'`);
-        }
-        seen.add(server.id);
-      }
     }
 
     // Validate services: Ajv-strict entry schema (closed key set) + rate_limit fields.
